@@ -8,11 +8,12 @@
         ],
         "strict": true,
         "skipLibCheck": true,
-        "baseUrl": ".",
+
         "noEmit": true,
         "allowSyntheticDefaultImports": true,
         "forceConsistentCasingInFileNames": true,
         "paths": {
+            "elysia-atlas": ["./src/index.ts"],
             "elysia-atlas/*": [
                 "./src/*"
             ]

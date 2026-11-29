@@ -1,6 +1,10 @@
-import { join, posix, resolve } from "node:path";
+import { basename, join, posix, resolve } from "node:path";
 import { globSync } from "glob";
-import Elysia from "elysia";
+import Elysia, { type AnyElysia } from "elysia";
+
+/** Contextually type a route without changing its runtime behavior. */
+export const defineRoute = <App extends AnyElysia>() =>
+	<Result extends AnyElysia>(handler: (app: App) => Result) => handler;
 
 const normalizeSeparators = (value: string) => value.replace(/\\/g, "/");
 
@@ -58,11 +62,13 @@ export async function autoload<T = Elysia>(
 		 * @default false
 		 */
 		typegen?: boolean | string;
+		/** Generate folder helpers that inherit intercept context. */
+		contexts?: boolean;
 	} = {},
 ): Promise<T> {
 	const dir = options.dir ?? "./routes";
 
-	if (options.typegen) {
+	if (options.typegen || options.contexts) {
 		const { generateTypes } = await import("./typegen");
 		const output =
 			typeof options.typegen === "string"
@@ -73,6 +79,7 @@ export async function autoload<T = Elysia>(
 			dir,
 			prefix: options.prefix,
 			output,
+			contexts: options.contexts,
 		});
 	}
 
@@ -85,9 +92,9 @@ export async function autoload<T = Elysia>(
 	const routePaths: string[] = [];
 	const absDir = resolve(dir);
 
-	const files = globSync("**/*.ts", { cwd: dir });
+	const files = globSync("**/*.ts", { cwd: dir }).sort();
 	for (const path of files) {
-		if (path.endsWith(".d.ts")) continue;
+		if (path.endsWith(".d.ts") || basename(path) === "_atlas.ts") continue;
 		const normalized = normalizeSeparators(path);
 		if (isIntercept(normalized)) {
 			interceptPaths.push(normalized);
@@ -132,7 +139,13 @@ export async function autoload<T = Elysia>(
 			app.group(toRoutePath(path, prefix), (group) => {
 				let current = group;
 				for (const fn of intercepts) {
-					current = fn(current);
+					const result = fn(current);
+					if (!(result instanceof Elysia)) {
+						throw new Error(
+							`autoload: intercept for "${path}" must return an Elysia instance`,
+						);
+					}
+					current = result;
 				}
 				return handler(current);
 			});

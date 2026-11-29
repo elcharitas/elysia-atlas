@@ -224,3 +224,49 @@ describe("Intercept - Typegen Exclusion", () => {
 		expect(content).toContain("routes/admin/settings");
 	});
 });
+
+describe("Intercept - Inherited Context", () => {
+	it("inherits context across folders and keeps guards scoped", async () => {
+		const app = new Elysia().use(await autoload({
+			dir: "./example/inherited-routes",
+			contexts: true,
+			typegen: "./example/inherited-routes.d.ts",
+		}));
+		const invalid = await app.handle(new Request("http://localhost/admin/deep/me"));
+		expect(invalid.status).toBe(422);
+		const valid = await app.handle(new Request("http://localhost/admin/deep/me?token=secret"));
+		expect(valid.status).toBe(200);
+		expect(await valid.json()).toEqual({ service: "atlas", user: "atlas:secret", token: "secret" });
+		const publicResponse = await app.handle(new Request("http://localhost/public"));
+		expect(publicResponse.status).toBe(200);
+		expect(await publicResponse.json()).toEqual({ service: "atlas" });
+		const helperResponse = await app.handle(new Request("http://localhost/admin/_atlas"));
+		expect(helperResponse.status).toBe(404);
+	});
+
+	it("does not rewrite unchanged output or include helper routes", async () => {
+		const { generateTypes } = await import("../src/typegen");
+		const { statSync } = await import("node:fs");
+		const options = {
+			dir: "./example/inherited-routes",
+			output: "./example/inherited-routes.d.ts",
+			contexts: true,
+		};
+		await generateTypes(options);
+		const helper = "./example/inherited-routes/admin/_atlas.ts";
+		const before = [statSync(helper).mtimeMs, statSync(options.output).mtimeMs];
+		await generateTypes(options);
+		expect([statSync(helper).mtimeMs, statSync(options.output).mtimeMs]).toEqual(before);
+		expect(readFileSync(options.output, "utf8")).not.toContain("_atlas");
+	});
+});
+
+describe("Intercept - Invalid Return", () => {
+	it("reports a useful error when an intercept loses the app", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "atlas-return-"));
+		writeFileSync(join(dir, "intercept.ts"), "export default () => ({});");
+		writeFileSync(join(dir, "index.ts"), "export default app => app.get('', () => 'ok');");
+		await expect(autoload({ dir })).rejects.toThrow("must return an Elysia instance");
+		rmSync(dir, { recursive: true, force: true });
+	});
+});

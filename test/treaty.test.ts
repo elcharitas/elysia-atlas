@@ -400,3 +400,21 @@ describe("Treaty - Decorated Routes (Third Autoload with Prefix + BaseApp)", () 
 		expect(data).toBeDefined();
 	});
 });
+
+describe("Treaty - Inherited Context", () => {
+	it("retains inherited request schemas and response types", async () => {
+		const { autoload } = await import("../src/index");
+		type Routes = import("../example/inherited-routes").AutoloadedRoutes;
+		const app = new Elysia().use(await autoload<Routes>({ dir: "./example/inherited-routes" }));
+		const client = treaty(app);
+		const { data, error } = await client.admin.deep.me.get({ query: { token: "typed" } });
+		expect(error).toBeNull();
+		expect(data).toEqual({ service: "atlas", user: "atlas:typed", token: "typed" });
+		if (data) {
+			const service: "atlas" = data.service;
+			const user: string = data.user;
+			expect(service).toBe("atlas");
+			expect(user).toBe("atlas:typed");
+		}
+	});
+});

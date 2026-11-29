@@ -12,6 +12,7 @@
 		"forceConsistentCasingInFileNames": true,
 		"outDir": "dist",
 		"paths": {
+			"elysia-atlas": ["./src/index.ts"],
 			"elysia-atlas/*": ["./src/*"]
 		}
 	},

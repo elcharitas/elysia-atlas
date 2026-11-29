@@ -1,0 +1,5 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true },
+	"include": ["src", "example/inherited-routes", "example/inherited-routes.d.ts", "test/compat.test.ts"]
+}

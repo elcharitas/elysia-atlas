@@ -54,10 +54,13 @@
   "files": [
     "dist"
   ],
+  "bin": {
+    "elysia-atlas": "./dist/cli.js"
+  },
   "scripts": {
-    "build": "rm -rf dist && bun build ./src/index.ts ./src/typegen.ts --outdir ./dist --target bun --minify --splitting --external elysia && tsc --project tsconfig.json --emitDeclarationOnly",
+    "build": "rm -rf dist && bun build ./src/index.ts ./src/typegen.ts ./src/cli.ts --outdir ./dist --target bun --minify --splitting --external elysia && tsc --project tsconfig.json --emitDeclarationOnly",
     "prepublishOnly": "bun test && bun run build",
-    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "typecheck": "tsc --project tsconfig.json --noEmit && tsc --project tsconfig.test.json",
     "test": "bun test"
   }
 }

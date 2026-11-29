@@ -148,3 +148,85 @@ export default <T extends Elysia>(app: T) =>
 | dir | string | "./routes" | Path to the directory containing your routes |
 | prefix | string | "/" | Prefix to prepend to all autoloaded routes |
 | typegen | boolean \| string | false | If true, generates `routes.d.ts`. If string, specifies the output path. |
+
+## Inherited folder context
+
+Enable `contexts` to generate an `_atlas.ts` helper in each route folder.
+Children inherit the return type of the nearest `intercept.ts`. Nested
+intercepts inherit their parent intercept's return type. This carries
+Elysia decorators, state, derived values, models, macros, and guard schemas
+through the folder tree without repeating app types or generics.
+
+Generate helpers before starting the app, including the first run:
+
+```bash
+bunx elysia-atlas --dir ./src/routes --contexts --output ./src/routes.d.ts
+```
+
+The generator scans filenames without importing or running route modules.
+Run it again after adding or moving files or intercepts. TypeScript picks
+up changes to an existing intercept's return type without regeneration.
+
+```typescript
+// routes/intercept.ts
+import { intercept } from "./_atlas";
+
+export default intercept(app => app.decorate("service", "atlas" as const));
+```
+
+```typescript
+// routes/admin/intercept.ts
+import { t } from "elysia";
+import { intercept } from "./_atlas";
+
+export default intercept(app => app
+    .guard({ query: t.Object({ token: t.String() }) })
+    .derive(({ service, query }) => ({ user: `${service}:${query.token}` })));
+```
+
+```typescript
+// routes/admin/me.ts
+import { route } from "./_atlas";
+
+export default route(app => app.get("", ({ service, user, query }) => ({
+    service, // "atlas"
+    user,    // string
+    token: query.token, // string, required in Eden clients
+})));
+```
+
+Register these routes with the existing generated route type:
+
+```typescript
+import { Elysia } from "elysia";
+import { autoload } from "elysia-atlas";
+import type { AutoloadedRoutes } from "./routes";
+
+const app = new Elysia().use(await autoload<AutoloadedRoutes>({
+    dir: "./routes",
+    contexts: true,
+    typegen: true,
+}));
+```
+
+- The loader reserves `_atlas.ts` for generated helpers and skips it.
+- Helpers have no middleware side effects. Intercepts still run through the loader.
+- Siblings inherit only their shared ancestors. A child intercept must use its
+  generated `intercept` helper to preserve the parent context.
+- An ancestor's route handler or `index.ts` does not configure its children.
+  Put shared setup in `intercept.ts`, including `.use()` for a shared app plugin.
+- TypeScript needs the helper import to connect separate modules. Plain untyped
+  default exports do not acquire context from their folder automatically.
+- Folder helper context does not infer parameters from the route filename.
+  Parameters declared in `.get()` paths retain normal path inference.
+- Intercepts and route callbacks return app instances synchronously.
+- `contexts: true` also generates the aggregate declarations when you omit `typegen`. Without this option, existing annotated route modules keep working.
+
+The CLI accepts `--dir`, `--output`, `--prefix`, `--contexts`, and `--help`.
+Both generation paths preserve unchanged files, and routes load in sorted order.
+The full suite uses version 1.4.28. The compatibility check also passes with
+version 2.0.0-rc.6, covering generated helper inference, mounted request types,
+and an HTTP request. Run it with `bunx tsc -p tsconfig.compat.json` and
+`bun test test/compat.test.ts` after installing the version to check. The existing
+Eden dependency and legacy examples still target version 1; this check does not
+establish full version 2 or Eden compatibility.

@@ -1,5 +1,6 @@
 import type Elysia from "elysia";
-import type { CreateEden, RouteBase, RouteSchema } from "elysia";
+import type { AnyElysia } from "elysia";
+import type { CreateEden, RouteBase, RouteSchema } from "elysia/types";
 
 type FlattenIndex<T extends RouteBase> =
 	T extends Record<string, infer P>
@@ -17,20 +18,12 @@ type FlattenIndex<T extends RouteBase> =
 		: never;
 
 /**
- * Only carries the Routes type parameter forward; all others reset to `any`
- * to prevent intersections from collapsing to `never` (breaking Eden Treaty).
+ * Keep route metadata concrete across Elysia generic layouts.
+ * Erase other public members while retaining the instance identity.
  */
 export type WithBasePath<App, Prefix extends string> =
 	App extends { "~Routes": infer Routes extends RouteBase }
-		? Elysia<
-				any,
-				any,
-				any,
-				any,
-				FlattenIndex<CreateEden<Prefix, Routes>> extends RouteBase
-					? FlattenIndex<CreateEden<Prefix, Routes>>
-					: Routes,
-				any,
-				any
-			>
+		? Omit<AnyElysia, "~Routes"> & Elysia & {
+			"~Routes": FlattenIndex<CreateEden<Prefix, Routes>>;
+		}
 		: never;
