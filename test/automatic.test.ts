@@ -125,7 +125,7 @@ describe("Automatic inheritance", () => {
 });
 
 
-it("fails the check command on invalid inherited fields at original locations", () => {
+it.each(["typescript", "bun"])("checks inherited and ordinary errors with %s at original locations", (backend) => {
 	const folder = mkdtempSync(resolve("test/.automatic-"));
 	mkdirSync(resolve(folder, "routes"));
 	const text = 'export default app => app.get("", ({ service }) => service.missing);';
@@ -141,7 +141,8 @@ export const app = new Elysia().decorate("service", "atlas").use(await autoload(
 		include: ["./**/*.ts"],
 		exclude: ["./excluded.ts"],
 	}));
-	const result = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--project", resolve(folder, "tsconfig.json")]);
+	const command = [process.execPath, "src/cli.ts", "--check", "--backend", backend, "--project", resolve(folder, "tsconfig.json")];
+	const result = Bun.spawnSync(command);
 	const diagnostics = result.stderr.toString();
 	expect(result.exitCode).toBe(1);
 	expect(diagnostics).toContain("Property 'missing' does not exist on type 'string'");
@@ -150,22 +151,52 @@ export const app = new Elysia().decorate("service", "atlas").use(await autoload(
 	expect(diagnostics).not.toContain("excluded.ts");
 	expect(diagnostics).not.toContain("implicitly has an 'any' type");
 	expect(diagnostics).not.toContain("__AtlasApp");
+	expect(diagnostics).toContain(text);
 	expect(readFileSync(resolve(folder, "routes/index.ts"), "utf8")).toBe(text);
 	writeFileSync(resolve(folder, "utility.ts"), "export const value: number = 1;");
 	writeFileSync(resolve(folder, "routes/index.ts"), 'export default app => app.get("", ({ service }) => service);');
-	const valid = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--project", resolve(folder, "tsconfig.json")]);
+	const valid = Bun.spawnSync(command);
 	expect(valid.exitCode).toBe(0);
 	writeFileSync(resolve(folder, "index.ts"), `import { Elysia } from "elysia";
 import { autoload } from "../../src/index";
 export const app = new Elysia().decorate("different", "atlas").use(await autoload());`);
-	const changed = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--project", resolve(folder, "tsconfig.json")]);
+	const changed = Bun.spawnSync(command);
 	expect(changed.exitCode).toBe(1);
 	expect(changed.stderr.toString()).toContain("Property 'service' does not exist");
+	writeFileSync(resolve(folder, "index.ts"), `import { Elysia } from "elysia";
+import { autoload } from "../../src/index";
+import route from "./routes/index";
+export const app = new Elysia().decorate("service", "atlas").use(await autoload());
+void route;`);
+	writeFileSync(resolve(folder, "tsconfig.json"), JSON.stringify({
+		extends: "../../tsconfig.json",
+		compilerOptions: { plugins: [{ name: "elysia-atlas/typescript", dir: "./routes", entry: "./index.ts" }] },
+		files: ["./index.ts"],
+		include: [],
+	}));
+	const importedValid = Bun.spawnSync(command);
+	expect(importedValid.stderr.toString()).toBe("");
+	expect(importedValid.exitCode).toBe(0);
+	writeFileSync(resolve(folder, "routes/index.ts"), text);
+	const imported = Bun.spawnSync(command);
+	expect(imported.exitCode).toBe(1);
+	expect(imported.stderr.toString()).toContain(text);
+	expect(imported.stderr.toString()).not.toContain("utility.ts");
+	if (backend === "bun") {
+		const marker = resolve(folder, "executed");
+		writeFileSync(resolve(folder, "routes/macro.ts"), `export function value() { Bun.write(${JSON.stringify(marker)}, "macro"); return 1; }`);
+		writeFileSync(resolve(folder, "routes/index.ts"), `import { value } from "./macro" with { type: "macro" };
+export default app => app.get("", () => value());`);
+		const macro = Bun.spawnSync(command);
+		expect(macro.exitCode).toBe(1);
+		expect(macro.stderr.toString()).toContain("does not execute macro imports");
+		expect(existsSync(marker)).toBe(false);
+	}
 	rmSync(folder, { recursive: true, force: true });
 });
 
 
-it("checks ordinary projects, preserves project settings, and reports missing references", () => {
+it.each(["typescript", "bun"])("checks ordinary projects, settings, and missing references with %s", (backend) => {
 	const folder = mkdtempSync(resolve("test/.project-check-"));
 	const configPath = resolve(folder, "tsconfig.json");
 	const config = {
@@ -186,7 +217,7 @@ it("checks ordinary projects, preserves project settings, and reports missing re
 	writeFileSync(resolve(folder, "index.ts"), "export const value: number = 1;");
 	writeFileSync(resolve(folder, "utility.ts"), 'export const invalid: number = "wrong";');
 	writeFileSync(resolve(folder, "excluded.ts"), 'export const ignored: boolean = 1;');
-	const command = [process.execPath, "src/cli.ts", "--check", "--project", folder];
+	const command = [process.execPath, "src/cli.ts", "--check", "--backend", backend, "--project", folder];
 	const invalid = Bun.spawnSync(command);
 	expect(invalid.exitCode).toBe(1);
 	expect(invalid.stderr.toString()).toContain("utility.ts");
@@ -196,7 +227,7 @@ it("checks ordinary projects, preserves project settings, and reports missing re
 	expect(valid.stderr.toString()).toBe("");
 	expect(valid.exitCode).toBe(0);
 	expect(existsSync(resolve(folder, "tsconfig.tsbuildinfo"))).toBe(false);
-	expect(existsSync(resolve(folder, "tsconfig.atlas.tsbuildinfo"))).toBe(true);
+	expect(existsSync(resolve(folder, "tsconfig.atlas.tsbuildinfo"))).toBe(backend === "typescript");
 	expect(existsSync(resolve(folder, "index.js"))).toBe(false);
 	writeFileSync(resolve(folder, "utility.ts"), 'export const changed: number = "invalid again";');
 	const changed = Bun.spawnSync(command);
@@ -208,5 +239,35 @@ it("checks ordinary projects, preserves project settings, and reports missing re
 	const missing = Bun.spawnSync(command);
 	expect(missing.exitCode).toBe(1);
 	expect(missing.stderr.toString()).toContain("missing-project");
+	writeFileSync(configPath, '{ "compilerOptions": { "target": "not-a-target" } }');
+	expect(Bun.spawnSync(command).exitCode).toBe(1);
+	rmSync(folder, { recursive: true, force: true });
+});
+
+it("keeps Bun check artifacts in memory and rejects macro execution", () => {
+	const folder = mkdtempSync(resolve("test/.bun-check-"));
+	const marker = resolve(folder, "executed");
+	writeFileSync(resolve(folder, "macro.ts"), `export function value() { Bun.write(${JSON.stringify(marker)}, "macro"); return 1; }`);
+	writeFileSync(resolve(folder, "index.ts"), `import { value } from "./macro" with { type: "macro" };
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(marker)}, "runtime");
+export const result: number = value();`);
+	writeFileSync(resolve(folder, "tsconfig.json"), JSON.stringify({
+		extends: "../../tsconfig.json", include: ["./*.ts"],
+		compilerOptions: { outDir: "./emitted" },
+	}));
+	const result = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--backend", "bun", "--project", folder]);
+	expect(result.stderr.toString()).toContain("does not execute macro imports");
+	expect(result.exitCode).toBe(1);
+	expect(existsSync(marker)).toBe(false);
+	expect(existsSync(resolve(folder, "emitted"))).toBe(false);
+	writeFileSync(resolve(folder, "index.ts"), `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(marker)}, "runtime");
+export const result: number = 1;`);
+	const valid = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--backend", "bun", "--project", folder]);
+	expect(valid.stderr.toString()).toBe("");
+	expect(valid.exitCode).toBe(0);
+	expect(existsSync(marker)).toBe(false);
+	expect(existsSync(resolve(folder, "emitted"))).toBe(false);
 	rmSync(folder, { recursive: true, force: true });
 });

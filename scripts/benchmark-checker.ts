@@ -44,7 +44,8 @@ try {
 		bunFlags.push("--incremental");
 	}
 	const commands = [
-		{ name: "Atlas", command: [process.execPath, resolve("src/cli.ts"), "--check", "--project", atlasProject] },
+		{ name: "Atlas TypeScript", command: [process.execPath, resolve("src/cli.ts"), "--check", "--project", atlasProject] },
+		{ name: "Atlas Bun", command: [process.execPath, resolve("src/cli.ts"), "--check", "--backend", "bun", "--project", atlasProject] },
 		{ name: "tsc", command: ["node", resolve("node_modules/typescript/bin/tsc"), "--noEmit", "--project", resolve(snapshot, "tsconfig.test.json"), ...tscFlags] },
 		{ name: "bun check", command: [process.execPath, "check", "--no-script", "--project", resolve(snapshot, "tsconfig.test.json"), ...bunFlags] },
 	];

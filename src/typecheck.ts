@@ -3,7 +3,7 @@ import ts from "typescript";
 import { createInference, InferredSource } from "./inference";
 import { inferenceOptions, mapDiagnostic } from "./inference-utils";
 
-export async function checkProject(project: string): Promise<number> {
+export async function checkProject(project: string, backend: "typescript" | "bun" = "typescript"): Promise<number> {
 	const target = resolve(project);
 	const path = ts.sys.directoryExists(target) ? join(target, "tsconfig.json") : target;
 	const configErrors: ts.Diagnostic[] = [];
@@ -56,6 +56,11 @@ export async function checkProject(project: string): Promise<number> {
 		if (source.insertions.length) sources.set(resolve(file), source);
 		return source.text;
 	};
+	if (backend === "bun") {
+		const { checkWithBun } = await import("./check-bun");
+		const options = plugins.length ? inferenceOptions(plugins[0], dirname(path)) : undefined;
+		return checkWithBun(path, parsed, options, host.readFile, sources, formatHost);
+	}
 	const programOptions = {
 		rootNames: parsed.fileNames,
 		options: compilerOptions,

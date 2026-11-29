@@ -122,7 +122,7 @@ Use the Atlas check command in CI and in source-consuming projects that need
 these inferred types. This mode currently checks without emitting declarations.
 It does not make unannotated routes type-safe in an unconfigured consumer.
 
-The check command checks the entire selected project, including non-route files
+The default TypeScript backend checks the entire selected project, including non-route files
 and imports. It follows TypeScript's `files`, `include`, `exclude`, and compiler
 settings. A project without an Atlas plugin gets ordinary TypeScript checking.
 The route directory limits inference, not the scope of type checking. Project
@@ -135,8 +135,31 @@ Ignore these cache files in version control. Plain `tsc` keeps its own cache;
 virtual route types never share its cached diagnostics. The default remains a
 full check without cached state.
 
+Use the optional Bun backend with Bun 1.4.3 or newer:
+
+```bash
+bunx elysia-atlas --check --backend bun --project ./tsconfig.json
+```
+
+This backend supplies Atlas's virtual sources to `Bun.build({ check: true, files })`.
+Every project root becomes an entry point, including files that no route imports.
+Imported routes receive the same inference even when absent from the root list.
+Diagnostics and related notes map back to the original source locations.
+TypeScript remains a development dependency for configuration parsing and inference.
+The editor configuration stays the same.
+
+The Bun backend uses Bun's bundled TypeScript checker and Bun module resolution.
+It does not promise identical diagnostics to the installed TypeScript version.
+It creates no build-info cache and does not build project references.
+Package imports remain external to the bundler, while the checker follows their types.
+Runtime code does not execute. The backend rejects macro imports before loading
+them; use the TypeScript backend for projects with macros.
+Atlas discards build outputs from memory.
+The default `--backend typescript` retains the existing checker
+and its incremental cache support.
+
 Run `bun run benchmark:check` to compare the full library, examples, and tests
-against `tsc` and native `bun check`. Baselines receive generated annotated copies
+with both Atlas backends, `tsc`, and native `bun check`. Baselines receive generated annotated copies
 of the same route files; Atlas includes the cost of inferring those annotations.
 Each checker runs in a fresh process with warm filesystem caches, one warm-up,
 and seven measured runs in rotated order. Add `--incremental` to the benchmark
