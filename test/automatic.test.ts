@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { treaty } from "@elysiajs/eden";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { app } from "../example/automatic";
@@ -130,20 +130,83 @@ it("fails the check command on invalid inherited fields at original locations", 
 	mkdirSync(resolve(folder, "routes"));
 	const text = 'export default app => app.get("", ({ service }) => service.missing);';
 	writeFileSync(resolve(folder, "routes/index.ts"), text);
+	writeFileSync(resolve(folder, "utility.ts"), 'export const value: number = "invalid";');
+	writeFileSync(resolve(folder, "excluded.ts"), 'export const ignored: boolean = 123;');
 	writeFileSync(resolve(folder, "index.ts"), `import { Elysia } from "elysia";
 import { autoload } from "../../src/index";
 export const app = new Elysia().decorate("service", "atlas").use(await autoload());`);
 	writeFileSync(resolve(folder, "tsconfig.json"), JSON.stringify({
 		extends: "../../tsconfig.json",
-		compilerOptions: { plugins: [{ name: "elysia-atlas/typescript", dir: "./routes", entry: "./index.ts" }] },
+		compilerOptions: { incremental: true, tsBuildInfoFile: resolve(folder, "check.tsbuildinfo"), plugins: [{ name: "elysia-atlas/typescript", dir: "./routes", entry: "./index.ts" }] },
 		include: ["./**/*.ts"],
+		exclude: ["./excluded.ts"],
 	}));
 	const result = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--project", resolve(folder, "tsconfig.json")]);
 	const diagnostics = result.stderr.toString();
 	expect(result.exitCode).toBe(1);
 	expect(diagnostics).toContain("Property 'missing' does not exist on type 'string'");
+	expect(diagnostics).toContain("Type 'string' is not assignable to type 'number'");
+	expect(diagnostics).toContain("utility.ts");
+	expect(diagnostics).not.toContain("excluded.ts");
 	expect(diagnostics).not.toContain("implicitly has an 'any' type");
 	expect(diagnostics).not.toContain("__AtlasApp");
 	expect(readFileSync(resolve(folder, "routes/index.ts"), "utf8")).toBe(text);
+	writeFileSync(resolve(folder, "utility.ts"), "export const value: number = 1;");
+	writeFileSync(resolve(folder, "routes/index.ts"), 'export default app => app.get("", ({ service }) => service);');
+	const valid = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--project", resolve(folder, "tsconfig.json")]);
+	expect(valid.exitCode).toBe(0);
+	writeFileSync(resolve(folder, "index.ts"), `import { Elysia } from "elysia";
+import { autoload } from "../../src/index";
+export const app = new Elysia().decorate("different", "atlas").use(await autoload());`);
+	const changed = Bun.spawnSync([process.execPath, "src/cli.ts", "--check", "--project", resolve(folder, "tsconfig.json")]);
+	expect(changed.exitCode).toBe(1);
+	expect(changed.stderr.toString()).toContain("Property 'service' does not exist");
+	rmSync(folder, { recursive: true, force: true });
+});
+
+
+it("checks ordinary projects, preserves project settings, and reports missing references", () => {
+	const folder = mkdtempSync(resolve("test/.project-check-"));
+	const configPath = resolve(folder, "tsconfig.json");
+	const config = {
+		compilerOptions: {
+			strict: true,
+			skipLibCheck: true,
+			types: [],
+			target: "ESNext",
+			module: "ESNext",
+			moduleResolution: "bundler",
+			composite: true,
+			incremental: true,
+		},
+		include: ["./*.ts"],
+		exclude: ["./excluded.ts"],
+	};
+	writeFileSync(configPath, JSON.stringify(config));
+	writeFileSync(resolve(folder, "index.ts"), "export const value: number = 1;");
+	writeFileSync(resolve(folder, "utility.ts"), 'export const invalid: number = "wrong";');
+	writeFileSync(resolve(folder, "excluded.ts"), 'export const ignored: boolean = 1;');
+	const command = [process.execPath, "src/cli.ts", "--check", "--project", folder];
+	const invalid = Bun.spawnSync(command);
+	expect(invalid.exitCode).toBe(1);
+	expect(invalid.stderr.toString()).toContain("utility.ts");
+	expect(invalid.stderr.toString()).not.toContain("excluded.ts");
+	writeFileSync(resolve(folder, "utility.ts"), "export const valid: number = 2;");
+	const valid = Bun.spawnSync(command);
+	expect(valid.stderr.toString()).toBe("");
+	expect(valid.exitCode).toBe(0);
+	expect(existsSync(resolve(folder, "tsconfig.tsbuildinfo"))).toBe(false);
+	expect(existsSync(resolve(folder, "tsconfig.atlas.tsbuildinfo"))).toBe(true);
+	expect(existsSync(resolve(folder, "index.js"))).toBe(false);
+	writeFileSync(resolve(folder, "utility.ts"), 'export const changed: number = "invalid again";');
+	const changed = Bun.spawnSync(command);
+	expect(changed.exitCode).toBe(1);
+	expect(changed.stderr.toString()).toContain("utility.ts");
+	writeFileSync(resolve(folder, "utility.ts"), "export const fixed: number = 3;");
+	expect(Bun.spawnSync(command).exitCode).toBe(0);
+	writeFileSync(configPath, JSON.stringify({ ...config, references: [{ path: "./missing-project" }] }));
+	const missing = Bun.spawnSync(command);
+	expect(missing.exitCode).toBe(1);
+	expect(missing.stderr.toString()).toContain("missing-project");
 	rmSync(folder, { recursive: true, force: true });
 });

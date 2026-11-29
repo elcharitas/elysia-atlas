@@ -80,12 +80,16 @@ export function createInference(
 		return `import(${specifier(file, entry)}).${uniqueName("__AtlasParent", readFile(entry) ?? "")}`;
 	}
 
-	function transform(fileName: string, text: string): InferredSource {
+	function applies(fileName: string) {
 		const file = resolve(fileName);
 		const path = relative(dir, file);
-		const isRoute = !path.startsWith(`..${sep}`) && path !== ".." && !isAbsolute(path)
-			&& file.endsWith(".ts") && !file.endsWith(".d.ts") && !file.endsWith(`${sep}_atlas.ts`);
-		if (file !== entry && !isRoute) return new InferredSource(text, []);
+		return file === entry || (!path.startsWith(`..${sep}`) && path !== ".." && !isAbsolute(path)
+			&& file.endsWith(".ts") && !file.endsWith(".d.ts") && !file.endsWith(`${sep}_atlas.ts`));
+	}
+
+	function transform(fileName: string, text: string): InferredSource {
+		const file = resolve(fileName);
+		if (!applies(file)) return new InferredSource(text, []);
 		const context = file === entry ? "" : parentType(file);
 		const previous = cache.get(file);
 		if (previous?.text === text && previous.context === context) return previous.source;
@@ -166,5 +170,5 @@ export function createInference(
 		cache.set(file, { text, context, source: result });
 		return result;
 	}
-	return { transform };
+	return { applies, transform };
 }

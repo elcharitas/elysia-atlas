@@ -1,41 +1,84 @@
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
-import { createInference, type InferredSource } from "./inference";
+import { createInference, InferredSource } from "./inference";
 import { inferenceOptions, mapDiagnostic } from "./inference-utils";
 
 export async function checkProject(project: string): Promise<number> {
-	const path = resolve(project);
-	const config = ts.readConfigFile(path, ts.sys.readFile);
-	if (config.error) {
-		process.stderr.write(ts.flattenDiagnosticMessageText(config.error.messageText, "\n") + "\n");
-		return 1;
-	}
-	const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, dirname(path));
-	const plugins = Array.isArray(parsed.options.plugins) ? parsed.options.plugins.filter(
-		(plugin: unknown) => typeof plugin === "object" && plugin !== null && "name" in plugin && plugin.name === "elysia-atlas/typescript",
-	) : [];
-	if (plugins.length !== 1) throw new Error("atlas: configure one elysia-atlas/typescript plugin in the project");
-	const options = inferenceOptions(plugins[0], dirname(path));
-	const inference = createInference(ts, options, ts.sys.readFile);
-	const sources = new Map<string, InferredSource>();
-	const compilerOptions = { ...parsed.options, noEmit: true, incremental: false, composite: false };
-	const host = ts.createCompilerHost(compilerOptions);
-	const originalRead = host.readFile.bind(host);
-	host.readFile = (file) => {
-		const text = originalRead(file);
-		if (text === undefined) return undefined;
-		const source = inference.transform(file, text);
-		sources.set(resolve(file), source);
-		return source.text;
-	};
-	const program = ts.createProgram({ rootNames: parsed.fileNames, options: compilerOptions, host });
-	const diagnostics = [...parsed.errors, ...ts.getPreEmitDiagnostics(program)].map((diagnostic) =>
-		mapDiagnostic(ts, diagnostic, (file, text) => sources.get(resolve(file)) ?? inference.transform(file, text)),
-	);
-	if (diagnostics.length) process.stderr.write(ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+	const target = resolve(project);
+	const path = ts.sys.directoryExists(target) ? join(target, "tsconfig.json") : target;
+	const configErrors: ts.Diagnostic[] = [];
+	const parsed = ts.getParsedCommandLineOfConfigFile(path, { noEmit: true }, {
+		...ts.sys,
+		onUnRecoverableConfigFileDiagnostic: (diagnostic) => configErrors.push(diagnostic),
+	});
+	const formatHost: ts.FormatDiagnosticsHost = {
 		getCanonicalFileName: (file) => file,
 		getCurrentDirectory: ts.sys.getCurrentDirectory,
 		getNewLine: () => ts.sys.newLine,
-	}));
+	};
+	if (!parsed) {
+		process.stderr.write(ts.formatDiagnosticsWithColorAndContext(configErrors, formatHost));
+		return 1;
+	}
+	const plugins = Array.isArray(parsed.options.plugins) ? parsed.options.plugins.filter(
+		(plugin: unknown) => typeof plugin === "object" && plugin !== null && "name" in plugin
+			&& plugin.name === "elysia-atlas/typescript",
+	) : [];
+	if (plugins.length > 1) throw new Error("atlas: configure at most one elysia-atlas/typescript plugin in the project");
+	const compilerOptions = { ...parsed.options };
+	const incremental = compilerOptions.incremental === true || compilerOptions.composite === true;
+	if (incremental) {
+		const base = ts.getTsBuildInfoEmitOutputFilePath(compilerOptions) ?? `${path}.tsbuildinfo`;
+		compilerOptions.tsBuildInfoFile = base.endsWith(".tsbuildinfo")
+			? `${base.slice(0, -".tsbuildinfo".length)}.atlas.tsbuildinfo`
+			: `${base}.atlas.tsbuildinfo`;
+	}
+	const host = incremental
+		? ts.createIncrementalCompilerHost(compilerOptions)
+		: ts.createCompilerHost(compilerOptions);
+	const originalRead = host.readFile.bind(host);
+	const contents = new Map<string, string | undefined>();
+	const readFile = (file: string) => {
+		const name = resolve(file);
+		if (contents.has(name)) return contents.get(name);
+		const text = originalRead(file);
+		contents.set(name, text);
+		return text;
+	};
+	const inference = plugins.length
+		? createInference(ts, inferenceOptions(plugins[0], dirname(path)), readFile)
+		: undefined;
+	const sources = new Map<string, InferredSource>();
+	host.readFile = (file) => {
+		const text = readFile(file);
+		if (text === undefined || !inference?.applies(file)) return text;
+		const source = inference.transform(file, text);
+		if (source.insertions.length) sources.set(resolve(file), source);
+		return source.text;
+	};
+	const programOptions = {
+		rootNames: parsed.fileNames,
+		options: compilerOptions,
+		projectReferences: parsed.projectReferences,
+		configFileParsingDiagnostics: parsed.errors,
+		host,
+	};
+	const builder = incremental ? ts.createIncrementalProgram(programOptions) : undefined;
+	const program = builder ?? ts.createProgram(programOptions);
+	const checked = [
+		...program.getConfigFileParsingDiagnostics(),
+		...program.getOptionsDiagnostics(),
+		...program.getSyntacticDiagnostics(),
+		...program.getGlobalDiagnostics(),
+		...program.getSemanticDiagnostics(),
+		...(compilerOptions.declaration || compilerOptions.composite ? program.getDeclarationDiagnostics() : []),
+	];
+	if (builder) checked.push(...builder.emit().diagnostics);
+	const diagnostics = ts.sortAndDeduplicateDiagnostics(checked).map((diagnostic) => mapDiagnostic(
+		ts, diagnostic, (file, text) => sources.get(resolve(file)) ?? new InferredSource(text, []),
+	));
+	if (diagnostics.length) {
+		process.stderr.write(ts.formatDiagnosticsWithColorAndContext(diagnostics, formatHost));
+	}
 	return diagnostics.some((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error) ? 1 : 0;
 }

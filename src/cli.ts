@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 import { join } from "node:path";
-import { generateTypes } from "./typegen";
 
 const { values } = parseArgs({
 	args: process.argv.slice(2),
@@ -22,6 +21,7 @@ if (values.help) {
 	const { checkProject } = await import("./typecheck");
 	process.exitCode = await checkProject(values.project);
 } else {
+	const { generateTypes } = await import("./typegen");
 	await generateTypes({
 		dir: values.dir,
 		output: values.output ?? join(values.dir, "../routes.d.ts"),

@@ -70,6 +70,7 @@
     "build": "rm -rf dist && bun build ./src/index.ts ./src/typegen.ts ./src/cli.ts --outdir ./dist --target bun --minify --splitting --external elysia --external typescript && bun build ./src/typescript.ts --outfile ./dist/typescript.cjs --target node --format cjs --external typescript --footer 'module.exports = module.exports.default;' && tsc --project tsconfig.json --emitDeclarationOnly",
     "prepublishOnly": "bun test && bun run build",
     "typecheck": "tsc --project tsconfig.json --noEmit && bun src/cli.ts --check --project tsconfig.test.json",
-    "test": "bun test"
+    "test": "bun test",
+    "benchmark:check": "bun scripts/benchmark-checker.ts"
   }
 }

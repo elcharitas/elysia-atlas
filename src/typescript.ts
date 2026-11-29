@@ -18,7 +18,9 @@ export function createInferenceService(
 	const virtualHost: ts.LanguageServiceHost = {
 		getCompilationSettings: () => host.getCompilationSettings(),
 		getScriptFileNames: () => host.getScriptFileNames(),
-		getScriptVersion: (file) => `${host.getScriptVersion(file)}:${source(file).insertions.map((edit) => edit.text).join("")}`,
+		getScriptVersion: (file) => inference.applies(file)
+			? `${host.getScriptVersion(file)}:${source(file).insertions.map((edit) => edit.text).join("")}`
+			: host.getScriptVersion(file),
 		getScriptSnapshot(file) {
 			const text = read(file);
 			return text === undefined ? undefined : typescript.ScriptSnapshot.fromString(inference.transform(file, text).text);

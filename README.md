@@ -122,6 +122,29 @@ Use the Atlas check command in CI and in source-consuming projects that need
 these inferred types. This mode currently checks without emitting declarations.
 It does not make unannotated routes type-safe in an unconfigured consumer.
 
+The check command checks the entire selected project, including non-route files
+and imports. It follows TypeScript's `files`, `include`, `exclude`, and compiler
+settings. A project without an Atlas plugin gets ordinary TypeScript checking.
+The route directory limits inference, not the scope of type checking. Project
+references use the same declaration-output requirements as `tsc --noEmit -p`;
+this command is not a replacement for `tsc --build` and does not build references.
+Atlas preserves incremental and composite settings. When either enables caching,
+Atlas uses TypeScript's incremental builder and writes a separate
+`*.atlas.tsbuildinfo` file alongside the configured TypeScript build-info path.
+Ignore these cache files in version control. Plain `tsc` keeps its own cache;
+virtual route types never share its cached diagnostics. The default remains a
+full check without cached state.
+
+Run `bun run benchmark:check` to compare the full library, examples, and tests
+against `tsc` and native `bun check`. Baselines receive generated annotated copies
+of the same route files; Atlas includes the cost of inferring those annotations.
+Each checker runs in a fresh process with warm filesystem caches, one warm-up,
+and seven measured runs in rotated order. Add `--incremental` to the benchmark
+command to measure repeated checks with separate warm build-info caches for Atlas
+and `tsc`. Bun checks the same project with the flag but never writes build-info.
+This measures a small library workload,
+not performance guarantees for larger applications or incremental watch mode.
+
 The initial implementation supports one module-level `.use(await autoload(...))`
 mount in the configured entry file, with a named `autoload` import. It supports
 inline default-exported arrows and functions, including arrows without parameter parentheses.
