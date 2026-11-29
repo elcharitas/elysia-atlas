@@ -34,6 +34,10 @@
       "types": "./dist/src/typegen.d.ts",
       "import": "./dist/typegen.js"
     },
+    "./typescript": {
+      "types": "./dist/src/typescript.d.ts",
+      "require": "./dist/typescript.cjs"
+    },
     "./types": {
       "types": "./dist/src/types.d.ts"
     }
@@ -42,7 +46,11 @@
     "glob": "^13.0.6"
   },
   "peerDependencies": {
-    "elysia": ">=1.0.0"
+    "elysia": ">=1.0.0",
+    "typescript": ">=5.4.0 <7"
+  },
+  "peerDependenciesMeta": {
+    "typescript": { "optional": true }
   },
   "devDependencies": {
     "@elysiajs/eden": "^1.4.9",
@@ -52,15 +60,16 @@
     "typescript": "^6.0.3"
   },
   "files": [
-    "dist"
+    "dist",
+    "typescript"
   ],
   "bin": {
     "elysia-atlas": "./dist/cli.js"
   },
   "scripts": {
-    "build": "rm -rf dist && bun build ./src/index.ts ./src/typegen.ts ./src/cli.ts --outdir ./dist --target bun --minify --splitting --external elysia && tsc --project tsconfig.json --emitDeclarationOnly",
+    "build": "rm -rf dist && bun build ./src/index.ts ./src/typegen.ts ./src/cli.ts --outdir ./dist --target bun --minify --splitting --external elysia --external typescript && bun build ./src/typescript.ts --outfile ./dist/typescript.cjs --target node --format cjs --external typescript --footer 'module.exports = module.exports.default;' && tsc --project tsconfig.json --emitDeclarationOnly",
     "prepublishOnly": "bun test && bun run build",
-    "typecheck": "tsc --project tsconfig.json --noEmit && tsc --project tsconfig.test.json",
+    "typecheck": "tsc --project tsconfig.json --noEmit && bun src/cli.ts --check --project tsconfig.test.json",
     "test": "bun test"
   }
 }

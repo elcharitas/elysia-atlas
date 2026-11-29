@@ -49,6 +49,87 @@ import { Elysia } from "elysia";
 export default (app: Elysia) => app.get("/", () => "Hello World");
 ```
 
+## Automatic parent types with plain route exports
+
+Keep route files free of app types, wrappers, helper imports, and route keys:
+
+```typescript
+// routes/admin/me.ts
+export default (app) => app.get("", ({ service, user }) => ({ service, user }));
+```
+
+Configure the TypeScript integration once in the project's `tsconfig.json`:
+
+```json
+{
+    "compilerOptions": {
+        "strict": true,
+        "plugins": [{
+            "name": "elysia-atlas/typescript",
+            "dir": "./routes",
+            "entry": "./index.ts"
+        }]
+    }
+}
+```
+
+Paths in this configuration are relative to `tsconfig.json`.
+Use the workspace TypeScript version in your editor and restart its TypeScript
+server after enabling the plugin. Install TypeScript as a development dependency.
+The plugin requires TypeScript 5.4 through 6.x; these checks use 6.0.3.
+
+Atlas reads the app setup before the entry file's autoload mount:
+
+```typescript
+// index.ts
+import { Elysia } from "elysia";
+import { autoload } from "elysia-atlas";
+import type { AutoloadedRoutes } from "./routes";
+
+export const app = new Elysia()
+    .decorate("service", "example")
+    .use(await autoload<AutoloadedRoutes>({ dir: "./routes" }));
+```
+
+An optional folder intercept adds more context with the same plain syntax:
+
+```typescript
+// routes/admin/intercept.ts
+export default (app) => app.derive(({ service }) => ({
+    user: { id: "123", service },
+}));
+```
+
+The `admin/me.ts` route now infers `service` and `user`. A sibling outside the
+admin folder inherits `service` alone. No root intercept is necessary.
+Existing parameter annotations remain valid and take precedence.
+
+Generate the aggregate route declarations before checking a new route tree:
+
+```bash
+bunx elysia-atlas --dir ./routes --output ./routes.d.ts
+bunx elysia-atlas --check --project ./tsconfig.json
+```
+
+The editor plugin and check command add types to in-memory source snapshots.
+They do not rewrite route files or run the app. Bun loads the original files.
+The editor integration covers diagnostics, completions, hover information,
+signatures, and definition navigation. Formatting and refactoring use the
+editor's original service so they cannot write virtual annotations into files.
+
+**Tooling requirement:** stock `tsc` does not load language service plugins.
+Use the Atlas check command in CI and in source-consuming projects that need
+these inferred types. This mode currently checks without emitting declarations.
+It does not make unannotated routes type-safe in an unconfigured consumer.
+
+The initial implementation supports one module-level `.use(await autoload(...))`
+mount in the configured entry file, with a named `autoload` import. It supports
+inline default-exported arrows and functions, including arrows without parameter parentheses.
+Multiple mounts, mounts inside factories, re-exported handlers, and automatic
+parameter inference from filenames need further work. Shared setup belongs in
+the parent app or folder intercepts; a parent `index.ts` handler does not configure
+its child routes at runtime.
+
 ## Strict Type Generation
 
 `elysia-atlas` can automatically generate a type definition file that aggregates all your route types. This ensures your main `App` type includes every route defined in your file system, enabling full type safety for [Eden](https://elysiajs.com/eden/overview.html) clients.

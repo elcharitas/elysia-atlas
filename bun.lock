@@ -16,7 +16,11 @@
       },
       "peerDependencies": {
         "elysia": ">=1.0.0",
+        "typescript": ">=5.4.0 <7",
       },
+      "optionalPeers": [
+        "typescript",
+      ],
     },
   },
   "packages": {

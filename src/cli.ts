@@ -11,11 +11,16 @@ const { values } = parseArgs({
 		prefix: { type: "string" },
 		contexts: { type: "boolean", default: false },
 		help: { type: "boolean", default: false },
+		check: { type: "boolean", default: false },
+		project: { type: "string", default: "./tsconfig.json" },
 	},
 });
 
 if (values.help) {
-	process.stdout.write("elysia-atlas [--dir ./routes] [--output ./routes.d.ts] [--prefix /api] [--contexts]\n");
+	process.stdout.write("elysia-atlas [--dir ./routes] [--output ./routes.d.ts] [--prefix /api] [--contexts] [--check --project ./tsconfig.json]\n");
+} else if (values.check) {
+	const { checkProject } = await import("./typecheck");
+	process.exitCode = await checkProject(values.project);
 } else {
 	await generateTypes({
 		dir: values.dir,

@@ -10,6 +10,7 @@
         "skipLibCheck": true,
 
         "noEmit": true,
+        "plugins": [{ "name": "elysia-atlas/typescript", "dir": "./example/automatic/routes", "entry": "./example/automatic/index.ts" }],
         "allowSyntheticDefaultImports": true,
         "forceConsistentCasingInFileNames": true,
         "paths": {
